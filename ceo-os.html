@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CEO OS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #faf8f5; }
+  body { font-family: 'DM Sans', system-ui, sans-serif; color: #2c2420; }
+  input, textarea, select { font-family: 'DM Sans', system-ui, sans-serif; outline: none; }
+  input:focus, textarea:focus, select:focus { border-color: #c2907a !important; }
+  ::-webkit-scrollbar { width: 6px; } 
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(194,144,122,0.3); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ⚠️  CONFIGURATION — UPDATE THESE BEFORE DEPLOYING
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// ACCESS CODE — change this to whatever you want clients to use
+const CURRENT_CODE = "CEOOS2025";
+//
+// ANTHROPIC API KEY
+// For testing: paste your key here (get it at console.anthropic.com)
+// For production: use Netlify environment variables + a serverless function
+// NEVER share a file with your real API key publicly
+const ANTHROPIC_API_KEY = "YOUR_API_KEY_HERE";
+//
+// ─────────────────────────────────────────────────────────────────────────────
+
+const STORAGE_KEY = "ceo-os-v4";
+const ACCESS_KEY  = "ceo-os-access";
+
+const defaultData = {
+  setup: { complete: false, name: "", niche: "", audience: "" },
+  offers: [
+    { id:1, name:"", price:"", type:"group", lifespan:"12", collected:"" },
+    { id:2, name:"", price:"", type:"group", lifespan:"3",  collected:"" },
+  ],
+  revenue:  { collected:"", pipeline:"", goal:"" },
+  capacity: { hoursPerWeek:"", clientFacingHours:"" },
+  week:     { anchorDays:["Tue","Wed","Thu"] },
+  content:  {
+    posts: ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>({ day:d, type:"", label:"", done:false })),
+    awareness:60, resonance:25, trust:10, inevitability:5,
+  },
+  brain: {
+    voiceExamples:"", competitors:"",
+    blueprint:{ hdType:"", hdStrategy:"", hdAuthority:"", hdProfile:"", sunSign:"", moonSign:"", rising:"", lifePath:"", hdNotes:"", astroNotes:"", numNotes:"" },
+    storyBank:{ origin:"", money:"", identity:"", why:"", turning:"" },
+    psychology:{ tone:"", bannedPhrases:"", cta:"" },
+  },
+  life: {
+    intention:"", cycleDay:"", cycleLength:"28", workEnds:"2:00 PM",
+    todayTasks:[
+      { id:1, text:"Morning routine",   done:false, tag:"daily"  },
+      { id:2, text:"School pickup 3pm", done:false, tag:"family" },
+    ],
+    mealPlan:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>({ day:d, lunch:"", dinner:"", notes:"" })),
+    groceries:[{ id:1, text:"", done:false },{ id:2, text:"", done:false }],
+    upcoming: [{ id:1, date:"", text:"" },{ id:2, date:"", text:"" }],
+    savings:  [{ id:1, label:"", current:"", goal:"" },{ id:2, label:"", current:"", goal:"" }],
+    personalTasks:[{ id:1, text:"", done:false },{ id:2, text:"", done:false }],
+    customLists:[],
+    noList:"", currently:"", vision:"",
+  },
+  ecosystem:{ activeStage:null, notes:{} },
+  offer:{ archetype1:"", archetype2:"", oneliner:"", scores:{ profit:3,energy:3,demand:3,scalability:3,complexity:3,predictability:3,repeatability:3 } },
+};
+
+const TYPES = {
+  reach:  { label:"Reach",  bg:"#f5e8e4", text:"#7a3f2e", desc:"Identity / reach engine" },
+  save:   { label:"Save",   bg:"#e8ede6", text:"#2d4f27", desc:"Framework / save + trust" },
+  enroll: { label:"Enroll", bg:"#ede8f5", text:"#3a2a70", desc:"Lived experience / enrollment" },
+  "":     { label:"Rest",   bg:"#f5f3f0", text:"#b8a8a0", desc:"Rest / off" },
+};
+
+const STAGES = {
+  entry:  { icon:"↘", q:"How are right-fit people finding you consistently?",           signal:"Low or wrong-fit traffic = positioning problem, not volume." },
+  warm:   { icon:"~", q:"Are people moving from attention to trust?",                   signal:"High engagement but no DMs = something in the bridge is missing." },
+  buy:    { icon:"◇", q:"Is your messaging clear for someone who's already ready?",     signal:"Most conversion friction lives between resonance and the ask." },
+  stay:   { icon:"○", q:"What's the depth experience after someone buys?",              signal:"Low retention = missing continuation path. Not a product problem." },
+  expand: { icon:"↑", q:"Is there a natural next step for a client who's gotten results?", signal:"No expansion path = revenue plateau and clients with nowhere to go." },
+  refer:  { icon:"→", q:"Is there a referral trigger — or just hope?",                 signal:"Clients refer when they feel seen, celebrated, and given an easy way to share." },
+  repeat: { icon:"↺", q:"Is there a rhythm that brings people back?",                  signal:"Repeating cycles build your floor. One-time events build spikes." },
+};
+
+const ARCHETYPES = ["Educator","Coach","Mentor","Strategist","Practitioner"];
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const fmt = n => "$" + Math.round(parseFloat(n)||0).toLocaleString();
+
+const CYCLE_PHASES = [
+  { name:"Menstrual",  days:[1,5],   color:"#f5e8e4", text:"#7a3f2e", energy:"Rest & reflection",  business:"Journaling, reviewing, planning. Not performing." },
+  { name:"Follicular", days:[6,13],  color:"#e8f0e8", text:"#2d4f27", energy:"Rising energy",       business:"New ideas, strategy, content creation, pitching." },
+  { name:"Ovulation",  days:[14,17], color:"#c2907a", text:"#fff9f6", energy:"Peak energy",          business:"Visibility, selling, client calls, launches." },
+  { name:"Luteal",     days:[18,28], color:"#ede8f5", text:"#3a2a70", energy:"Winding down",         business:"Admin, refining, finishing. Protect your bandwidth." },
+];
+
+function getCyclePhase(day) {
+  const d = parseInt(day)||0;
+  if (!d) return null;
+  return CYCLE_PHASES.find(p => d >= p.days[0] && d <= p.days[1]) || CYCLE_PHASES[3];
+}
+
+// Simple localStorage wrapper (replaces window.storage from Claude artifacts)
+const storage = {
+  get: (key) => { try { const v = localStorage.getItem(key); return v ? { value: v } : null; } catch { return null; } },
+  set: (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } },
+};
+
+async function askClaude(systemPrompt, userMessage, onChunk) {
+  if (ANTHROPIC_API_KEY === "YOUR_API_KEY_HERE") {
+    onChunk("⚠️ API key not configured. Open ceo-os.html in a text editor, find the line that says YOUR_API_KEY_HERE, and replace it with your Anthropic API key from console.anthropic.com");
+    return;
+  }
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": ANTHROPIC_API_KEY,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 1200,
+      stream: true,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userMessage }],
+    }),
+  });
+  if (!res.ok) { onChunk(`Error: ${res.status} ${res.statusText}. Check your API key.`); return; }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split("\n"); buf = lines.pop();
+    for (const line of lines) {
+      if (line.startsWith("data: ")) {
+        try {
+          const d = JSON.parse(line.slice(6));
+          if (d.type === "content_block_delta" && d.delta?.text) onChunk(d.delta.text);
+        } catch {}
+      }
+    }
+  }
+}
+
+function App() {
+  const [unlocked,    setUnlocked]    = useState(false);
+  const [codeInput,   setCodeInput]   = useState("");
+  const [codeError,   setCodeError]   = useState(false);
+  const [data,        setData]        = useState(defaultData);
+  const [tab,         setTab]         = useState("home");
+  const [setupStep,   setSetupStep]   = useState(1);
+  const [saved,       setSaved]       = useState(false);
+  const [contentTab,  setContentTab]  = useState("plan");
+  const [brainTab,    setBrainTab]    = useState("voice");
+  const [lifeTab,     setLifeTab]     = useState("today");
+  const [aiOutput,    setAiOutput]    = useState("");
+  const [aiLoading,   setAiLoading]   = useState(false);
+  const [captionMode, setCaptionMode] = useState("reach");
+  const [captionTopic,setCaptionTopic]= useState("");
+  const [analyzeText, setAnalyzeText] = useState("");
+  const aiRef = useRef(null);
+
+  useEffect(() => {
+    const a = storage.get(ACCESS_KEY);
+    if (a?.value === CURRENT_CODE) setUnlocked(true);
+    const d = storage.get(STORAGE_KEY);
+    if (d?.value) {
+      const parsed = JSON.parse(d.value);
+      setData(parsed);
+      if (parsed.setup?.complete) setTab("home");
+    }
+  }, []);
+
+  const save = useCallback((nd) => {
+    setData(nd);
+    storage.set(STORAGE_KEY, JSON.stringify(nd));
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }, []);
+
+  const update = (path, value) => {
+    const keys = path.split(".");
+    const nd = JSON.parse(JSON.stringify(data));
+    let o = nd;
+    for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+    o[keys[keys.length - 1]] = value;
+    save(nd);
+  };
+
+  const handleUnlock = () => {
+    if (codeInput.trim().toUpperCase() === CURRENT_CODE.toUpperCase()) {
+      storage.set(ACCESS_KEY, CURRENT_CODE);
+      setUnlocked(true); setCodeError(false);
+    } else { setCodeError(true); setCodeInput(""); }
+  };
+
+  const buildMasterBrain = () => {
+    const { brain, setup, offers } = data;
+    const validOffers = offers.filter(o => o.name && o.price);
+    const voice = brain.voiceExamples?.trim()
+      ? `## VOICE EXAMPLES — Study these. Match the pattern, rhythm, sentence length, word choices exactly.\n${brain.voiceExamples}`
+      : `## VOICE — Warm, direct, millennial-coded. Emotionally intelligent, never fluffy.`;
+    const blueprint = (brain.blueprint.hdType || brain.blueprint.sunSign)
+      ? `## ENERGETIC BLUEPRINT\nHD: ${brain.blueprint.hdType}|${brain.blueprint.hdStrategy}|${brain.blueprint.hdAuthority}|${brain.blueprint.hdProfile}\n${brain.blueprint.hdNotes}\nAstro: Sun ${brain.blueprint.sunSign} Moon ${brain.blueprint.moonSign} Rising ${brain.blueprint.rising}\n${brain.blueprint.astroNotes}\nLife Path: ${brain.blueprint.lifePath} ${brain.blueprint.numNotes}\nFilter every recommendation: Does this match their energy type? Does this build something lasting?` : "";
+    const stories = Object.values(brain.storyBank).some(v => v?.trim())
+      ? `## STORY BANK — Pull from these real experiences. Never fabricate.\n${Object.entries(brain.storyBank).filter(([,v]) => v?.trim()).map(([k,v]) => `${k}: ${v}`).join("\n")}` : "";
+    const psych = `## MARKETING PSYCHOLOGY — Non-negotiable.\nCore rule: Write like texting a friend who is also your ideal client. Not LinkedIn. The one who DMs at 11pm.\nThree-part signature (ALL THREE simultaneously): 1. Emotionally Intelligent — the 2am thought they haven't told anyone. 2. Lovingly Confrontational — the true thing, delivered with warmth. 3. Playfully Funny — so precisely true it's almost absurd.\nBrain-crawl: Write from INSIDE their experience, not observing it.\nBANNED FOREVER: Contrastive emphasis in any form, segue phrases (Here's the truth/secret), corporate softeners (leverage/optimize/synergy), hustle vocab (hustle/grind/crush it), fake urgency (Are you tired of...), AI tells (I understand/I see you/You deserve/It's time to), sterile formality.\n${brain.psychology.bannedPhrases?.trim() ? `Additional banned: ${brain.psychology.bannedPhrases}` : ""}\n${brain.psychology.tone?.trim() ? `Tone notes: ${brain.psychology.tone}` : ""}`;
+    const offers_ctx = validOffers.length > 0 ? `## OFFERS\n${validOffers.map(o => `${o.name} at $${o.price}/mo (${o.type})`).join(" | ")}\nNiche: ${setup.niche}\nAudience: ${setup.audience}` : "";
+    const framework = `## CONTENT FRAMEWORK\nREACH: Identity-driven. Who they are. Entry point.\nSAVE: Real IP. Build trust and get saved.\nENROLL: Lived experience, client results. Drive enrollment.\nSelling functions (one per window): Orient, Normalize, Differentiate, Invite.`;
+    return [voice, blueprint, stories, psych, offers_ctx, framework].filter(Boolean).join("\n\n---\n\n");
+  };
+
+  const runAI = async (system, user) => {
+    setAiLoading(true); setAiOutput("");
+    try {
+      await askClaude(system, user, chunk => {
+        setAiOutput(p => p + chunk);
+        aiRef.current?.scrollIntoView({ behavior: "smooth" });
+      });
+    } catch (e) { setAiOutput("Something went wrong. Check your API key and try again."); }
+    setAiLoading(false);
+  };
+
+  const runPlan = () => {
+    const brain = buildMasterBrain();
+    const balance = `Awareness ${data.content.awareness}%, Resonance ${data.content.resonance}%, Trust ${data.content.trust}%, Inevitability ${data.content.inevitability}%`;
+    runAI(
+      `${brain}\n\nYou are a strategic content advisor who thinks in ecosystems.`,
+      `Plan my content week. Anchor days: ${data.week.anchorDays.join(", ")}. Content balance: ${balance}.\n\n1. What mode for each anchor day and why?\n2. Three specific post ideas — one per mode — pulling from my real voice and stories.\n3. What selling function this week?\n4. One thing to stop doing based on my blueprint.\n\nBe specific. Sound like someone who knows me.`
+    );
+  };
+
+  const runCaption = () => {
+    if (!captionTopic.trim()) return;
+    const brain = buildMasterBrain();
+    const t = TYPES[captionMode];
+    runAI(
+      `${brain}\n\nYou write social media captions that sound like a real person mid-thought.`,
+      `Write a caption for: "${captionTopic}"\nMode: ${t.label} — ${t.desc}\nJob: ${captionMode === "reach" ? "Attract right-fit people through identity. Presence, not pitch." : captionMode === "save" ? "Build trust. Teach something real from my method. Actual IP." : "Drive enrollment. Real story, client result, lived transformation."}\n\nWrite 2 options — different angles, same voice. First line must stop the scroll. No banned phrases. Pull from my story bank. End with natural direction.`
+    );
+  };
+
+  const runAnalyze = () => {
+    if (!analyzeText.trim()) return;
+    const brain = buildMasterBrain();
+    runAI(
+      `${brain}\n\nYou are a strategic content analyst. Be honest, not nice.`,
+      `Audit this content:\n\n"${analyzeText}"\n\n1. CONTENT MODE: Reach, Save, or Enroll?\n2. ECOSYSTEM JOB: What buyer journey stage?\n3. SELLING FUNCTION: Orient/Normalize/Differentiate/Invite — or all four at once?\n4. VOICE AUDIT: Sounds like the real person or generic/coach-y?\n5. WHAT'S LANDING: Strongest moment and why.\n6. WHAT'S MISSING: One precise edit. Not a rewrite.`
+    );
+  };
+
+  const runCompetitor = () => {
+    if (!data.brain.competitors?.trim()) return;
+    const brain = buildMasterBrain();
+    runAI(
+      `${brain}\n\nYou are a brand positioning strategist. Find the gap nobody is owning.`,
+      `Analyze positioning against:\n\n${data.brain.competitors}\n\n1. TERRITORY MAP: What lane is each owning?\n2. THE GAP: Specific territory none are standing in that I could own?\n3. CONTENT ANGLES: Three directions that put me in a lane they can't replicate.\n4. STOP DOING: What makes me blend in right now?\n5. UNFAIR ADVANTAGE: What do I have they don't? Name it precisely.`
+    );
+  };
+
+  const runMealSuggestions = () => {
+    const ph = getCyclePhase(data.life.cycleDay);
+    const offers = data.offers.filter(o => o.name).map(o => o.name).join(", ");
+    runAI(
+      `You are a thoughtful meal planning assistant for a busy CEO mom. You suggest meals that are nourishing, realistic, and match her capacity — not aspirational recipes she'll never make.`,
+      `Suggest a week of dinners for someone in their ${ph?.name || "luteal"} phase (${ph?.energy || "winding down"} energy).\n\nContext: She runs a coaching business. This is a ${parseInt(data.life.cycleDay || 0) <= 14 ? "higher" : "lower"}-output week energetically.\n\nGive me 5 dinner ideas (Mon-Fri) that are:\n- Nourishing for this cycle phase\n- Realistic for a busy week (most under 30 min)\n- One slow option for the weekend\n- A short note on why each fits this energy season\n\nNo fancy recipes. Real food. Things a person would actually make.`
+    );
+  };
+
+  // Computed
+  const rev      = parseFloat(data.revenue.collected) || 0;
+  const pipe     = parseFloat(data.revenue.pipeline)  || 0;
+  const goal     = parseFloat(data.revenue.goal)      || 0;
+  const gap      = Math.max(0, goal - rev);
+  const floorPct = goal > 0 ? Math.round((rev * 0.65 / goal) * 100) : 0;
+  const totalScore  = Object.values(data.offer.scores).reduce((a, b) => a + b, 0);
+  const validOffers = data.offers.filter(o => o.name && o.price);
+  const phase       = getCyclePhase(data.life.cycleDay);
+  const brainFilled = {
+    voice:      !!data.brain.voiceExamples?.trim(),
+    blueprint:  !!(data.brain.blueprint.hdType || data.brain.blueprint.sunSign),
+    stories:    Object.values(data.brain.storyBank).some(v => v?.trim()),
+    psychology: !!(data.brain.psychology.tone   || data.brain.psychology.bannedPhrases),
+  };
+  const brainScore = Object.values(brainFilled).filter(Boolean).length;
+
+  const dayNameToIndex = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 };
+  const todayDow = new Date().getDay();
+  const todayShort = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][todayDow];
+  const todayAnchor = data.week.anchorDays.find(d => dayNameToIndex[d] === todayDow);
+  const dayTypeMap   = { Mon:"CEO", Tue:"Creative", Wed:"Admin", Thu:"CEO", Fri:"Creative", Sat:"", Sun:"" };
+  const todayType    = todayAnchor ? (dayTypeMap[todayAnchor] || "") : "";
+  const todayContent = data.content.posts.find(p => p.day === todayShort);
+  const todayDate    = new Date().toLocaleDateString("en-US", { weekday:"long", month:"long", day:"numeric" });
+
+  const MAIN_TABS = [
+    { id:"home",      label:"Home"        },
+    { id:"revenue",   label:"Revenue"     },
+    { id:"goals",     label:"Goals"       },
+    { id:"rhythm",    label:"Rhythm"      },
+    { id:"content",   label:"Content AI"  },
+    { id:"offer",     label:"Offer"       },
+    { id:"ecosystem", label:"Ecosystem"   },
+    { id:"life",      label:"Life OS"     },
+    { id:"setup",     label:"Setup"       },
+  ];
+
+  // ─── STYLES ─────────────────────────────────────────────────────────────────
+  const css = `
+    .T{background:none;border:none;cursor:pointer;padding:5px 11px;border-radius:20px;font-size:11px;font-family:'DM Sans',system-ui;color:#8a7a74;transition:all .2s;white-space:nowrap}
+    .T.a{background:#f5e8e4;color:#7a3f2e;font-weight:500}
+    .T.la{background:#ede8f5;color:#3a2a70;font-weight:500}
+    .T:hover:not(.a):not(.la){background:#f5e8e480;color:#7a3f2e}
+    .card{background:#fff9f6;border:.5px solid rgba(194,144,122,.2);border-radius:16px;padding:1.25rem 1.5rem;margin-bottom:1rem}
+    .lbl{font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#b8a8a0;margin-bottom:10px;display:block}
+    .frow{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+    .frow label{font-size:13px;color:#8a7a74;min-width:140px;flex-shrink:0}
+    .frow input,.frow select{flex:1;padding:7px 12px;border:.5px solid rgba(194,144,122,.25);border-radius:8px;font-size:13px;background:#faf8f5;color:#2c2420}
+    .si{width:100%;padding:10px 14px;border:.5px solid rgba(194,144,122,.25);border-radius:10px;font-size:13px;background:#fff9f6;color:#2c2420;margin-bottom:10px}
+    .ta{width:100%;padding:9px 12px;border:.5px solid rgba(194,144,122,.25);border-radius:9px;font-size:13px;background:#faf8f5;color:#2c2420;resize:vertical;line-height:1.6}
+    .met{border-radius:12px;padding:1rem 1.25rem}
+    .mr{background:#f5e8e4}.ms{background:#e8ede6}.ml{background:#ede8f5}.mn{background:#f0ede8}
+    .mla{font-size:10px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;opacity:.7;margin-bottom:6px}
+    .mva{font-family:'Cormorant Garamond',serif;font-size:28px;font-weight:300;line-height:1}
+    .msu{font-size:11px;opacity:.6;margin-top:4px}
+    .mr .mla,.mr .mva,.mr .msu{color:#7a3f2e}
+    .ms .mla,.ms .mva,.ms .msu{color:#2d4f27}
+    .ml .mla,.ml .mva,.ml .msu{color:#3a2a70}
+    .mn .mla,.mn .mva,.mn .msu{color:#5f5050}
+    .g2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+    .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.75rem}
+    .ins{border-radius:12px;padding:1rem 1.25rem;margin-top:.75rem}
+    .ins p{font-size:13px;line-height:1.7}
+    .ir{background:#f5e8e4}.ir p{color:#7a3f2e}
+    .ig{background:#e8ede6}.ig p{color:#2d4f27}
+    .il{background:#ede8f5}.il p{color:#3a2a70}
+    .in{background:#f0ede8}.in p{color:#5f5050}
+    .pr{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+    .pl{font-size:13px;color:#2c2420;min-width:110px}
+    .pt{flex:1;height:6px;background:#f5e8e4;border-radius:3px;overflow:hidden}
+    .pf{height:100%;border-radius:3px;transition:width .4s}
+    .pf.rc{background:#c2907a}.pf.sg{background:#6a8f63}
+    .pp{font-size:12px;color:#8a7a74;min-width:34px;text-align:right}
+    .abtn{padding:10px 22px;background:#c2907a;color:white;border:none;border-radius:20px;font-family:'DM Sans',system-ui;font-size:13px;font-weight:500;cursor:pointer;transition:all .2s}
+    .abtn:hover{background:#a8785f}
+    .abtn:disabled{opacity:.45;cursor:not-allowed}
+    .abtn.lav{background:#7a6abf}.abtn.lav:hover{background:#5a4a9f}
+    .obtn{padding:7px 15px;background:transparent;color:#c2907a;border:.5px solid #c2907a;border-radius:20px;font-family:'DM Sans',system-ui;font-size:12px;cursor:pointer;transition:all .2s;white-space:nowrap}
+    .obtn:hover{background:#f5e8e4}
+    .obtn.sel{background:#f5e8e4;font-weight:500}
+    .aiout{background:#fff9f6;border:.5px solid rgba(194,144,122,.25);border-radius:12px;padding:1.25rem;font-size:13px;line-height:1.85;color:#2c2420;white-space:pre-wrap;margin-top:1rem;min-height:80px}
+    .stbtn{flex:1;padding:.75rem .4rem;text-align:center;cursor:pointer;border:none;background:#fff9f6;border-right:.5px solid rgba(194,144,122,.2);transition:all .2s}
+    .stbtn:last-child{border-right:none}
+    .stbtn.a,.stbtn:hover{background:#f5e8e4}
+    .stlb{font-size:9px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:#b8a8a0;display:block;margin-top:2px}
+    .stbtn.a .stlb{color:#7a3f2e}
+    .stic{font-size:13px;color:#b8a8a0;display:block}
+    .stbtn.a .stic{color:#c2907a}
+    .ctab{padding:6px 13px;border-radius:20px;border:none;font-family:'DM Sans',system-ui;font-size:12px;cursor:pointer;background:transparent;color:#8a7a74;transition:all .2s}
+    .ctab.a{background:#f5e8e4;color:#7a3f2e;font-weight:500}
+    .ctab.la{background:#ede8f5;color:#3a2a70;font-weight:500}
+    .sdot{width:22px;height:22px;border-radius:50%;border:.5px solid rgba(194,144,122,.3);cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center;font-size:9px;color:#b8a8a0}
+    .sdot.f{background:#c2907a;border-color:#c2907a;color:white}
+    .cpill{padding:5px 3px;border-radius:8px;font-size:10px;font-weight:500;text-align:center;cursor:pointer;margin-bottom:4px;line-height:1.3;min-height:42px;display:flex;align-items:center;justify-content:center;transition:all .15s}
+    .cpill:hover{opacity:.8;transform:scale(.97)}
+    .dh{font-size:10px;font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:#b8a8a0;margin-bottom:5px;text-align:center}
+    .sbadge{position:fixed;bottom:20px;right:20px;background:#6a8f63;color:white;padding:8px 16px;border-radius:20px;font-size:12px;font-weight:500;opacity:0;transition:opacity .3s;pointer-events:none;z-index:100}
+    .sbadge.show{opacity:1}
+    .bigbtn{width:100%;padding:14px;background:#c2907a;color:white;border:none;border-radius:12px;font-family:'DM Sans',system-ui;font-size:15px;font-weight:500;cursor:pointer;margin-top:8px;transition:all .2s}
+    .bigbtn:hover{background:#a8785f}
+    .gate-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:2rem;background:#faf8f5}
+    .gate-card{background:#fff9f6;border:.5px solid rgba(194,144,122,.2);border-radius:20px;padding:3rem 2.5rem;max-width:400px;width:100%;text-align:center}
+    .gate-input{width:100%;padding:12px 16px;border:.5px solid rgba(194,144,122,.3);border-radius:10px;font-size:16px;background:#faf8f5;color:#2c2420;text-align:center;letter-spacing:.12em;font-family:'DM Sans',system-ui;margin-bottom:12px}
+    .gate-input.err{border-color:#e24b4a}
+    .gate-btn{width:100%;padding:13px;background:#c2907a;color:white;border:none;border-radius:10px;font-family:'DM Sans',system-ui;font-size:14px;font-weight:500;cursor:pointer}
+    .gate-btn:hover{background:#a8785f}
+    .task-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:.5px solid rgba(194,144,122,.12)}
+    .task-row:last-child{border-bottom:none}
+    .chk{width:16px;height:16px;border-radius:50%;border:.5px solid rgba(194,144,122,.35);flex-shrink:0;cursor:pointer;transition:all .15s;background:transparent}
+    .chk.dn{background:#c2907a;border-color:#c2907a}
+    .ttext{font-size:12px;color:#2c2420;flex:1}
+    .ttext.dn{text-decoration:line-through;color:#b8a8a0}
+    .ttag{font-size:10px;padding:2px 8px;border-radius:10px;background:#f5e8e4;color:#7a3f2e;white-space:nowrap}
+    .ttag.s{background:#e8ede6;color:#2d4f27}
+    .ttag.l{background:#ede8f5;color:#3a2a70}
+    .meal-grid{display:grid;grid-template-columns:44px 1fr 1fr 60px;gap:5px;align-items:center;font-size:12px}
+    .mhc{font-size:9px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:#b8a8a0;padding-bottom:4px}
+    .mdc{font-size:11px;font-weight:500;color:#b8a8a0}
+    .minp{padding:5px 8px;border:.5px solid rgba(194,144,122,.2);border-radius:6px;font-size:11px;background:#faf8f5;color:#2c2420;width:100%}
+    .gitem{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px;color:#2c2420}
+    .gchk{width:14px;height:14px;border-radius:3px;border:.5px solid rgba(106,143,99,.4);flex-shrink:0;cursor:pointer;transition:all .15s}
+    .gchk.dn{background:#6a8f63;border-color:#6a8f63}
+    .cbar{display:flex;border-radius:8px;overflow:hidden;height:12px;margin:8px 0}
+    .home-split{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+    .full{grid-column:1/-1}
+    .btab{padding:6px 12px;border-radius:20px;border:.5px solid rgba(194,144,122,.25);font-family:'DM Sans',system-ui;font-size:12px;cursor:pointer;background:transparent;color:#8a7a74;transition:all .2s;display:flex;align-items:center;gap:5px}
+    .btab.dn{border-color:#6a8f63;color:#2d4f27;background:#e8ede6}
+    .sdot2{width:8px;height:8px;border-radius:50%}
+    .nav-wrap{display:flex;align-items:center;justify-content:space-between;padding:.9rem 1.5rem;border-bottom:.5px solid rgba(194,144,122,.2);background:#fff9f6;position:sticky;top:0;z-index:10;flex-wrap:wrap;gap:8px}
+    .main-wrap{max-width:860px;margin:0 auto;padding:1.5rem}
+    @media(max-width:640px){
+      .g2,.g3,.home-split{grid-template-columns:1fr}
+      .full{grid-column:auto}
+      .nav-wrap{padding:.75rem 1rem}
+      .main-wrap{padding:1rem}
+      .card{padding:1rem}
+    }
+  `;
+
+  // ─── GATE ────────────────────────────────────────────────────────────────────
+  if (!unlocked) return (
+    <div>
+      <style>{css}</style>
+      <div className="gate-wrap">
+        <div className="gate-card">
+          <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:32, fontWeight:300, marginBottom:6 }}>
+            CEO <span style={{ color:"#c2907a", fontStyle:"italic" }}>OS</span>
+          </div>
+          <div style={{ fontSize:13, color:"#b8a8a0", marginBottom:"2rem" }}>Enter your access code to continue</div>
+          <input
+            className={`gate-input ${codeError ? "err" : ""}`}
+            type="text" placeholder="ACCESS CODE" value={codeInput} autoFocus
+            onChange={e => { setCodeInput(e.target.value.toUpperCase()); setCodeError(false); }}
+            onKeyDown={e => e.key === "Enter" && handleUnlock()}
+          />
+          {codeError && <div style={{ fontSize:12, color:"#c2907a", marginBottom:10 }}>That code isn't right. Check with your coach.</div>}
+          <button className="gate-btn" onClick={handleUnlock}>Enter my CEO OS →</button>
+          <div style={{ fontSize:11, color:"#d0c8c0", marginTop:"1.5rem" }}>Access provided by your program enrollment</div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ─── HELPERS ─────────────────────────────────────────────────────────────────
+  const PageHeader = ({ title, italic, sub }) => (
+    <div style={{ marginBottom:"1.5rem" }}>
+      <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:28, fontWeight:300, marginBottom:4 }}>
+        {title} <span style={{ color:"#c2907a", fontStyle:"italic" }}>{italic}</span>
+      </div>
+      {sub && <div style={{ fontSize:13, color:"#8a7a74" }}>{sub}</div>}
+    </div>
+  );
+
+  const AiOutput = () => (aiOutput || aiLoading) ? (
+    <div className="aiout" ref={aiRef}>
+      {aiLoading && !aiOutput ? <span style={{ color:"#b8a8a0" }}>Thinking...</span> : aiOutput}
+    </div>
+  ) : null;
+
+  // ─── TABS ────────────────────────────────────────────────────────────────────
+  const renderHome = () => (
+    <>
+      <div className="card" style={{ borderLeft:"3px solid #c2907a", borderRadius:"0 16px 16px 0" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+          <div>
+            <div style={{ fontSize:10, fontWeight:500, letterSpacing:".08em", textTransform:"uppercase", color:"#b8a8a0", marginBottom:4 }}>{todayDate}</div>
+            <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:26, fontWeight:300 }}>
+              Good morning{data.setup.name ? ", " : ""}
+              {data.setup.name && <span style={{ color:"#c2907a", fontStyle:"italic" }}>{data.setup.name}</span>}
+            </div>
+            {data.life.intention
+              ? <div style={{ fontSize:13, color:"#8a7a74", marginTop:5, fontStyle:"italic" }}>"{data.life.intention}"</div>
+              : <input style={{ border:"none", background:"transparent", fontSize:13, color:"#8a7a74", fontStyle:"italic", width:"100%", marginTop:5, padding:0 }}
+                  placeholder="Set today's intention..." value={data.life.intention}
+                  onChange={e => update("life.intention", e.target.value)} />}
+          </div>
+          {phase && data.life.cycleDay && (
+            <div style={{ textAlign:"right", flexShrink:0 }}>
+              <div style={{ fontSize:10, color:"#b8a8a0", marginBottom:3 }}>Cycle day {data.life.cycleDay}</div>
+              <div style={{ fontSize:12, fontWeight:500, color: phase.text === "#fff9f6" ? "#7a3f2e" : phase.text, background:phase.color, padding:"3px 10px", borderRadius:10 }}>{phase.name}</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="home-split">
+        <div className="card">
+          <span className="lbl">Revenue this month</span>
+          <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:30, fontWeight:300, color:"#7a3f2e" }}>{fmt(data.revenue.collected || 0)}</div>
+          {goal > 0 && <div style={{ fontSize:11, color:"#8a7a74", marginTop:2 }}>{gap > 0 ? `${fmt(gap)} to goal` : "Goal reached ✦"}</div>}
+          {goal > 0 && (
+            <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:8 }}>
+              <div className="pt"><div className="pf rc" style={{ width:`${Math.min(Math.round((rev/goal)*100),100)}%` }} /></div>
+              <div className="pp">{Math.min(Math.round((rev/goal)*100),100)}%</div>
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <span className="lbl">Today's focus</span>
+          {todayType ? (
+            <>
+              <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:20, fontWeight:300, marginBottom:5 }}>
+                {todayType} <span style={{ color:"#c2907a", fontStyle:"italic" }}>Day</span>
+              </div>
+              <div style={{ fontSize:12, color:"#8a7a74", lineHeight:1.5 }}>
+                {todayType === "CEO" ? "Vision & leadership. Review metrics, plan the week, high-level decisions."
+                  : todayType === "Creative" ? "Connection & expression. Client calls, content creation, assets."
+                  : "Refinement & closing loops. SOPs, systems, backend cleanup."}
+              </div>
+            </>
+          ) : <div style={{ fontSize:13, color:"#b8a8a0", fontStyle:"italic" }}>Rest day — off the clock</div>}
+          {data.life.workEnds && <div style={{ fontSize:11, color:"#c2907a", marginTop:8, fontWeight:500 }}>Work ends {data.life.workEnds}</div>}
+        </div>
+
+        {todayContent && (
+          <div className="card">
+            <span className="lbl">Content today</span>
+            {todayContent.type
+              ? (<><div style={{ background:TYPES[todayContent.type]?.bg, color:TYPES[todayContent.type]?.text, padding:"5px 12px", borderRadius:8, fontSize:12, fontWeight:500, display:"inline-block", marginBottom:6 }}>{todayContent.label}</div><div style={{ fontSize:11, color:"#8a7a74" }}>{TYPES[todayContent.type]?.desc}</div></>)
+              : <div style={{ fontSize:13, color:"#b8a8a0" }}>No content planned today</div>}
+          </div>
+        )}
+
+        <div className="card">
+          <span className="lbl">Tonight's dinner</span>
+          {(() => {
+            const meal = data.life.mealPlan.find(m => m.day === todayShort);
+            return meal?.dinner
+              ? (<><div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:20, fontWeight:300, marginBottom:3 }}>{meal.dinner}</div>{meal.notes && <div style={{ fontSize:11, color:"#8a7a74" }}>{meal.notes}</div>}</>)
+              : <div style={{ fontSize:13, color:"#b8a8a0", fontStyle:"italic" }}>Add in Life OS → Meals</div>;
+          })()}
+        </div>
+
+        <div className="card full">
+          <span className="lbl">Today's tasks</span>
+          <div className="g2">
+            <div>
+              <div style={{ fontSize:10, fontWeight:500, color:"#b8a8a0", letterSpacing:".06em", marginBottom:8 }}>BUSINESS</div>
+              {data.content.posts.filter(p => !p.done && p.label).slice(0, 2).map((p, i) => (
+                <div key={i} className="task-row">
+                  <div className="chk" onClick={() => { const posts = [...data.content.posts]; const idx = posts.findIndex(x => x.day === p.day); posts[idx] = { ...posts[idx], done:true }; update("content.posts", posts); }} />
+                  <div className="ttext">Post: {p.label}</div>
+                  <div className="ttag">{p.type}</div>
+                </div>
+              ))}
+              {todayType && <div className="task-row"><div className="chk" /><div className="ttext">{todayType} Day tasks</div><div className="ttag">{todayType.toLowerCase()}</div></div>}
+            </div>
+            <div>
+              <div style={{ fontSize:10, fontWeight:500, color:"#b8a8a0", letterSpacing:".06em", marginBottom:8 }}>LIFE</div>
+              {data.life.todayTasks.slice(0, 4).map(task => (
+                <div key={task.id} className="task-row">
+                  <div className={`chk ${task.done ? "dn" : ""}`} onClick={() => update("life.todayTasks", data.life.todayTasks.map(t => t.id === task.id ? { ...t, done:!t.done } : t))} />
+                  <div className={`ttext ${task.done ? "dn" : ""}`}>{task.text || "Add task..."}</div>
+                  {task.tag && <div className={`ttag ${task.tag === "family" || task.tag === "home" ? "s" : task.tag === "body" ? "l" : ""}`}>{task.tag}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {phase && data.life.cycleDay && (
+          <div className="card">
+            <span className="lbl">Energy read</span>
+            <div className="ins ig" style={{ margin:0 }}>
+              <p><strong>{phase.name} — {phase.energy}.</strong> {phase.business}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="card">
+          <span className="lbl">Coming up</span>
+          {data.life.upcoming.filter(u => u.text).map(u => (
+            <div key={u.id} className="task-row">
+              <div style={{ fontSize:11, color:"#b8a8a0", minWidth:40 }}>{u.date}</div>
+              <div style={{ fontSize:12, color:"#2c2420" }}>{u.text}</div>
+            </div>
+          ))}
+          {!data.life.upcoming.some(u => u.text) && <div style={{ fontSize:12, color:"#b8a8a0", fontStyle:"italic" }}>Add upcoming events in Life OS</div>}
+        </div>
+      </div>
+    </>
+  );
+
+  const renderRevenue = () => (
+    <>
+      <PageHeader title="Revenue" italic="clarity" sub="Where is money coming from — and is it a floor or a spike?" />
+      <div className="g2" style={{ marginBottom:"1rem" }}>
+        <div className="met mr"><div className="mla">Collected this month</div><div className="mva">{fmt(data.revenue.collected)}</div><div className="msu">actual revenue in</div></div>
+        <div className="met ms"><div className="mla">Total projected</div><div className="mva">{fmt(rev + pipe)}</div><div className="msu">collected + pipeline</div></div>
+      </div>
+      <div className="card">
+        <span className="lbl">Update numbers</span>
+        <div className="frow"><label>Collected this month</label><input type="number" placeholder="e.g. 12500" value={data.revenue.collected} onChange={e => update("revenue.collected", e.target.value)} /></div>
+        <div className="frow"><label>Pipeline (expected)</label><input type="number" placeholder="e.g. 8000" value={data.revenue.pipeline} onChange={e => update("revenue.pipeline", e.target.value)} /></div>
+        <div className="frow"><label>Monthly goal</label><input type="number" placeholder="e.g. 25000" value={data.revenue.goal} onChange={e => update("revenue.goal", e.target.value)} /></div>
+      </div>
+      {validOffers.length > 0 && (
+        <div className="card">
+          <span className="lbl">Revenue by offer</span>
+          {validOffers.map(offer => (
+            <div key={offer.id} className="frow">
+              <label style={{ fontSize:12 }}>{offer.name}</label>
+              <input type="number" placeholder="Collected from this offer" value={offer.collected || ""} onChange={e => { const o = [...data.offers]; const idx = o.findIndex(x => x.id === offer.id); o[idx] = { ...o[idx], collected:e.target.value }; update("offers", o); }} />
+            </div>
+          ))}
+        </div>
+      )}
+      <div style={{ display:"flex", gap:"1rem" }}>
+        <div style={{ flex:1, background:"#e8ede6", borderRadius:12, padding:"1rem 1.25rem" }}>
+          <div style={{ fontSize:10, fontWeight:500, letterSpacing:".07em", textTransform:"uppercase", color:"#2d4f27", opacity:.7, marginBottom:6 }}>Revenue floor</div>
+          <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:26, fontWeight:300, color:"#2d4f27" }}>{fmt(rev * 0.65)}</div>
+          <div style={{ fontSize:11, color:"#2d4f27", opacity:.65, marginTop:4 }}>Retained / recurring</div>
+        </div>
+        <div style={{ flex:1, background:"#f5e8e4", borderRadius:12, padding:"1rem 1.25rem" }}>
+          <div style={{ fontSize:10, fontWeight:500, letterSpacing:".07em", textTransform:"uppercase", color:"#7a3f2e", opacity:.7, marginBottom:6 }}>Enrollment-dependent</div>
+          <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:26, fontWeight:300, color:"#7a3f2e" }}>{fmt(rev * 0.35 + pipe)}</div>
+          <div style={{ fontSize:11, color:"#7a3f2e", opacity:.65, marginTop:4 }}>Requires active selling</div>
+        </div>
+      </div>
+      {goal > 0 && (
+        <div className={`ins ${floorPct >= 70 ? "ig" : "ir"}`}>
+          <p>{floorPct >= 70 ? <><strong>Healthy floor.</strong> 70%+ covered by retained revenue. Selling from choice, not urgency.</> : floorPct >= 40 ? <><strong>Building floor ({floorPct}% covered).</strong> Focus on retention before adding new entry points.</> : <><strong>Floor is thin ({floorPct}% covered).</strong> Most revenue is enrollment-dependent. What creates a repeating revenue cycle in your current offer suite?</>}</p>
+        </div>
+      )}
+    </>
+  );
+
+  const renderGoals = () => (
+    <>
+      <PageHeader title="Distance to" italic="goal" sub="Not just the number — the movement required to close it." />
+      <div style={{ background:"#f5e8e4", borderRadius:16, padding:"1.5rem", textAlign:"center", marginBottom:"1rem" }}>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:".08em", textTransform:"uppercase", color:"#7a3f2e", opacity:.7, marginBottom:6 }}>Distance to goal</div>
+        <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:52, fontWeight:300, color:"#7a3f2e", lineHeight:1 }}>{goal > 0 ? (gap > 0 ? fmt(gap) : "Goal hit ✦") : "—"}</div>
+        <div style={{ fontSize:12, color:"#7a3f2e", opacity:.6, marginTop:6 }}>{goal > 0 && gap > 0 ? "remaining this month" : goal > 0 ? "everything from here is expansion" : "Set your goal on the Revenue tab"}</div>
+      </div>
+      {validOffers.length > 0 && gap > 0 && (
+        <div style={{ display:"grid", gridTemplateColumns:`repeat(${Math.min(validOffers.length, 3)}, 1fr)`, gap:".75rem", marginBottom:"1rem" }}>
+          {validOffers.map(offer => (
+            <div key={offer.id} className="met mr">
+              <div className="mla">{offer.name} needed</div>
+              <div className="mva">{parseFloat(offer.price) > 0 ? Math.ceil(gap / parseFloat(offer.price)) : "—"}</div>
+              <div className="msu">at {fmt(offer.price)}/mo</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card">
+        <span className="lbl">Capacity math</span>
+        <div className="frow"><label>Hours/week available</label><input type="number" placeholder="e.g. 15" value={data.capacity.hoursPerWeek} onChange={e => update("capacity.hoursPerWeek", e.target.value)} /></div>
+        <div className="frow"><label>Client-facing hrs/week</label><input type="number" placeholder="e.g. 6" value={data.capacity.clientFacingHours} onChange={e => update("capacity.clientFacingHours", e.target.value)} /></div>
+      </div>
+      {gap > 0 && validOffers[0] && parseFloat(validOffers[0].price) > 0 && (
+        <div className="ins ig">
+          <p><strong>Capacity check:</strong> Closing this gap needs {Math.ceil(gap / parseFloat(validOffers[0].price))} {validOffers[0].name} client{Math.ceil(gap / parseFloat(validOffers[0].price)) !== 1 ? "s" : ""}
+          {validOffers[1] && parseFloat(validOffers[1].price) > 0 ? ` or ${Math.ceil(gap / parseFloat(validOffers[1].price))} ${validOffers[1].name} members` : ""}.
+          {data.capacity.clientFacingHours ? ` You have ${data.capacity.clientFacingHours} client-facing hours/week.` : ""} Is this calibrated demand or maximum demand?</p>
+        </div>
+      )}
+    </>
+  );
+
+  const renderRhythm = () => (
+    <>
+      <PageHeader title="Your" italic="weekly rhythm" sub="Context switching kills rhythm. Each day needs one purpose." />
+      <div className="card">
+        <span className="lbl">Anchor days</span>
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+          {DAYS.map(d => {
+            const sel = data.week.anchorDays.includes(d);
+            return <button key={d} onClick={() => { const days = sel ? data.week.anchorDays.filter(x => x !== d) : [...data.week.anchorDays, d]; update("week.anchorDays", days); }}
+              style={{ padding:"7px 16px", borderRadius:20, border:`0.5px solid ${sel ? "#c2907a" : "rgba(194,144,122,0.3)"}`, background:sel ? "#f5e8e4" : "transparent", color:sel ? "#7a3f2e" : "#8a7a74", fontFamily:"'DM Sans',system-ui", fontSize:13, cursor:"pointer", fontWeight:sel ? 500 : 400 }}>{d}</button>;
+          })}
+        </div>
+      </div>
+      <div className="g3">
+        {[
+          { type:"CEO",     color:"#c2907a", focus:"Vision & leadership",        tasks:["Review metrics & revenue","Plan weekly priorities","High-level decisions","Team check-ins"] },
+          { type:"Creative",color:"#6a8f63", focus:"Connection & expression",     tasks:["Client calls & coaching","Content creation","Record / repurpose assets","Marketing & email"] },
+          { type:"Admin",   color:"#b8a8a0", focus:"Refinement & closing loops",  tasks:["Update SOPs & processes","Backend systems review","Inbox & tool cleanup","Set up automations"] },
+        ].map(({ type, color, focus, tasks }) => (
+          <div key={type} className="card" style={{ borderTop:`3px solid ${color}` }}>
+            <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:17, fontWeight:300, marginBottom:2 }}>{type} Day</div>
+            <div style={{ fontSize:11, color:"#8a7a74", marginBottom:".75rem" }}>{focus}</div>
+            {tasks.map((t, i) => (
+              <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:6, marginBottom:5 }}>
+                <div style={{ width:4, height:4, borderRadius:"50%", background:color, marginTop:7, flexShrink:0 }} />
+                <span style={{ fontSize:12, color:"#2c2420", lineHeight:1.5 }}>{t}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="ins in" style={{ marginTop:0 }}>
+        <p>Every season — scaling, postpartum, travel, healing — has a different energetic equation. Your systems should flex with your life, not fight against it.</p>
+      </div>
+    </>
+  );
+
+  const renderContent = () => (
+    <>
+      <div style={{ marginBottom:"1.25rem" }}>
+        <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:28, fontWeight:300, marginBottom:4 }}>Content <span style={{ color:"#c2907a", fontStyle:"italic" }}>intelligence</span></div>
+        <div style={{ fontSize:13, color:"#8a7a74", marginBottom:".75rem" }}>Powered by your voice, blueprint, stories, and copy rules — all at once.</div>
+        {brainScore < 4 && <div className="ins ir" style={{ margin:0 }}><p><strong>AI brain: {brainScore}/4 layers loaded.</strong> <button onClick={() => { setTab("setup"); setSetupStep(2); }} style={{ background:"none", border:"none", color:"#7a3f2e", textDecoration:"underline", cursor:"pointer", fontFamily:"'DM Sans',system-ui", fontSize:13 }}>Complete setup →</button></p></div>}
+      </div>
+      <div style={{ display:"flex", gap:6, marginBottom:"1rem", flexWrap:"wrap" }}>
+        {[["plan","Weekly Plan"],["caption","Write Captions"],["analyze","Analyze Content"],["competitor","Competitor Analysis"]].map(([id, label]) => (
+          <button key={id} className={`ctab ${contentTab === id ? "a" : ""}`} onClick={() => { setContentTab(id); setAiOutput(""); }}>{label}</button>
+        ))}
+      </div>
+
+      {contentTab === "plan" && (
+        <>
+          <div className="card">
+            <span className="lbl">Conversion journey balance</span>
+            {[["Awareness","awareness","rc"],["Resonance","resonance","sg"],["Trust","trust","rc"],["Inevitability","inevitability","sg"]].map(([label, key, cls]) => (
+              <div key={key} className="pr">
+                <div className="pl">{label}</div>
+                <div className="pt"><div className={`pf ${cls}`} style={{ width:`${data.content[key]}%` }} /></div>
+                <div style={{ display:"flex", alignItems:"center", gap:4 }}>
+                  <input type="range" min={0} max={100} step={5} value={data.content[key]} onChange={e => update(`content.${key}`, parseInt(e.target.value))} style={{ width:70 }} />
+                  <div className="pp">{data.content[key]}%</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="card">
+            <span className="lbl">Weekly map</span>
+            <div style={{ display:"flex", gap:4 }}>
+              {data.content.posts.map((post, i) => {
+                const ct = TYPES[post.type] || TYPES[""];
+                return (
+                  <div key={i} style={{ flex:1, textAlign:"center" }}>
+                    <div className="dh">{post.day}</div>
+                    <div className="cpill" style={{ background:post.done ? "#d0e8cc" : ct.bg, color:ct.text, textDecoration:post.done ? "line-through" : "none", opacity:post.done ? 0.7 : 1 }}
+                      onClick={() => { const posts = [...data.content.posts]; posts[i] = { ...posts[i], done:!posts[i].done }; update("content.posts", posts); }}>
+                      {post.label || "Rest"}
+                    </div>
+                    <select value={post.type} onChange={e => { const posts = [...data.content.posts]; const t = e.target.value; const labels = { reach:"Identity reel", save:"Framework carousel", enroll:"Lived exp", "":"" }; posts[i] = { ...posts[i], type:t, label:labels[t] }; update("content.posts", posts); }}
+                      style={{ width:"100%", fontSize:9, padding:"2px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:5, background:"#faf8f5", color:"#8a7a74" }}>
+                      <option value="">Rest</option><option value="reach">Reach</option><option value="save">Save</option><option value="enroll">Enroll</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <button className="abtn" disabled={aiLoading} onClick={runPlan}>{aiLoading ? "Thinking..." : "✦ Plan my content week"}</button>
+        </>
+      )}
+      {contentTab === "caption" && (
+        <div className="card">
+          <span className="lbl">Content mode</span>
+          <div style={{ display:"flex", gap:8, marginBottom:"1rem", flexWrap:"wrap" }}>
+            {["reach","save","enroll"].map(m => <button key={m} className={`obtn ${captionMode === m ? "sel" : ""}`} onClick={() => setCaptionMode(m)}>{TYPES[m].label} — {TYPES[m].desc}</button>)}
+          </div>
+          <span className="lbl">Topic or angle</span>
+          <textarea className="ta" rows={4} placeholder={captionMode === "reach" ? "e.g. How I built a business that runs in 3 days a week" : captionMode === "save" ? "e.g. The difference between a revenue floor and a spike" : "e.g. A client who went from $6k to $20k months"} value={captionTopic} onChange={e => setCaptionTopic(e.target.value)} />
+          <button className="abtn" style={{ marginTop:".75rem" }} disabled={aiLoading || !captionTopic.trim()} onClick={runCaption}>{aiLoading ? "Writing in your voice..." : "✦ Write captions in my voice"}</button>
+        </div>
+      )}
+      {contentTab === "analyze" && (
+        <div className="card">
+          <span className="lbl">Paste content to analyze</span>
+          <textarea className="ta" rows={8} placeholder="Paste a caption, reel script, email, story..." value={analyzeText} onChange={e => setAnalyzeText(e.target.value)} />
+          <button className="abtn" style={{ marginTop:".75rem" }} disabled={aiLoading || !analyzeText.trim()} onClick={runAnalyze}>{aiLoading ? "Auditing..." : "✦ Analyze this content"}</button>
+        </div>
+      )}
+      {contentTab === "competitor" && (
+        <div className="card">
+          <span className="lbl">Accounts or creators in your space</span>
+          <textarea className="ta" rows={8} placeholder={"e.g.\n@account1 — hustle-coded revenue content\n@account2 — feminine business but very woo\n@account3 — similar niche, mindset over structure"} value={data.brain.competitors} onChange={e => update("brain.competitors", e.target.value)} />
+          <button className="abtn" style={{ marginTop:".75rem" }} disabled={aiLoading || !data.brain.competitors?.trim()} onClick={runCompetitor}>{aiLoading ? "Analyzing..." : "✦ Find my positioning gap"}</button>
+        </div>
+      )}
+      <AiOutput />
+    </>
+  );
+
+  const renderOffer = () => (
+    <>
+      <PageHeader title="Offer" italic="health" sub="Is your signature offer aligned with your capacity, buyer, and method?" />
+      <div className="card">
+        <span className="lbl">Business model archetype — pick your top 2</span>
+        <div style={{ marginTop:".5rem" }}>
+          {ARCHETYPES.map(a => {
+            const sel = data.offer.archetype1 === a || data.offer.archetype2 === a;
+            return <button key={a} onClick={() => { if (data.offer.archetype1 === a) update("offer.archetype1",""); else if (data.offer.archetype2 === a) update("offer.archetype2",""); else if (!data.offer.archetype1) update("offer.archetype1", a); else if (!data.offer.archetype2) update("offer.archetype2", a); else update("offer.archetype1", a); }}
+              style={{ padding:"7px 14px", borderRadius:20, border:`0.5px solid ${sel ? "#c2907a" : "rgba(194,144,122,0.3)"}`, background:sel ? "#f5e8e4" : "transparent", color:sel ? "#7a3f2e" : "#8a7a74", fontFamily:"'DM Sans',system-ui", fontSize:12, cursor:"pointer", margin:3, fontWeight:sel ? 500 : 400 }}>{a}</button>;
+          })}
+        </div>
+      </div>
+      <div className="card">
+        <span className="lbl">Signature one-liner</span>
+        <textarea className="ta" rows={2} placeholder="I help [who] go from [A] to [B] through [method] within [timeframe]." value={data.offer.oneliner} onChange={e => update("offer.oneliner", e.target.value)} />
+      </div>
+      <div className="card">
+        <span className="lbl">Sustainability scorecard — rate 1–5. Under 18 = not signature offer material.</span>
+        {Object.entries(data.offer.scores).map(([key, val]) => (
+          <div key={key} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"8px 0", borderBottom:".5px solid rgba(194,144,122,0.12)" }}>
+            <label style={{ fontSize:13, color:"#2c2420", textTransform:"capitalize" }}>{key === "complexity" ? "Low delivery complexity" : key}</label>
+            <div style={{ display:"flex", gap:5 }}>
+              {[1,2,3,4,5].map(n => <button key={n} className={`sdot ${val >= n ? "f" : ""}`} onClick={() => update(`offer.scores.${key}`, n)}>{n}</button>)}
+            </div>
+          </div>
+        ))}
+        <div style={{ marginTop:".75rem", display:"flex", alignItems:"center", gap:12 }}>
+          <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:28, fontWeight:300, color:totalScore >= 25 ? "#2d4f27" : totalScore >= 18 ? "#7a3f2e" : "#c2907a" }}>{totalScore}/35</div>
+          <div style={{ fontSize:13, color:"#8a7a74" }}>{totalScore >= 25 ? "Strong signature offer material." : totalScore >= 18 ? "Viable — look at what's pulling the score down." : "Below threshold. The lever is usually: pricing, delivery model, or structure."}</div>
+        </div>
+      </div>
+    </>
+  );
+
+  const renderEcosystem = () => (
+    <>
+      <PageHeader title="Your" italic="ecosystem" sub="Business as a living system of movement. Where is there flow — and where is there friction?" />
+      <div className="card">
+        <span className="lbl">Movement map — tap a stage to diagnose</span>
+        <div style={{ display:"flex", border:".5px solid rgba(194,144,122,0.2)", borderRadius:12, overflow:"hidden", marginBottom:"1rem" }}>
+          {Object.entries(STAGES).map(([stage, info]) => (
+            <button key={stage} className={`stbtn ${data.ecosystem.activeStage === stage ? "a" : ""}`} onClick={() => update("ecosystem.activeStage", data.ecosystem.activeStage === stage ? null : stage)}>
+              <span className="stic">{info.icon}</span>
+              <span className="stlb">{stage.charAt(0).toUpperCase() + stage.slice(1)}</span>
+            </button>
+          ))}
+        </div>
+        {data.ecosystem.activeStage && (
+          <div className="ins ir" style={{ marginTop:0 }}>
+            <p style={{ marginBottom:6 }}><strong>{data.ecosystem.activeStage.charAt(0).toUpperCase() + data.ecosystem.activeStage.slice(1)}:</strong> {STAGES[data.ecosystem.activeStage].q}</p>
+            <p style={{ opacity:.75, fontSize:12, marginBottom:".75rem" }}>{STAGES[data.ecosystem.activeStage].signal}</p>
+            <textarea className="ta" style={{ background:"#fdf5f2", minHeight:60 }} placeholder="Notes on this stage..." value={data.ecosystem.notes?.[data.ecosystem.activeStage] || ""} onChange={e => { const n = { ...data.ecosystem.notes, [data.ecosystem.activeStage]:e.target.value }; update("ecosystem.notes", n); }} />
+          </div>
+        )}
+      </div>
+      <div className="card">
+        <span className="lbl">Pressure point diagnostic</span>
+        {[
+          ["Lots of leads, no buyers","Messaging mismatch or no bridge to purchase"],
+          ["Buyers, no repeat","No depth path or retention system"],
+          ["Content performing, no conversions","No clear direction — content has no assigned job"],
+          ["Revenue plateau","No expansion path in the ecosystem"],
+          ["Burnout at capacity","Designed for maximum demand, not calibrated demand"],
+          ["Inconsistent revenue","No primary sales engine — selling reactively"],
+        ].map(([s, c]) => (
+          <div key={s} style={{ display:"flex", gap:12, padding:"8px 0", borderBottom:".5px solid rgba(194,144,122,0.12)", alignItems:"flex-start" }}>
+            <div style={{ fontSize:12, color:"#2c2420", flex:1 }}>{s}</div>
+            <div style={{ fontSize:12, color:"#c2907a", flex:1, fontStyle:"italic" }}>{c}</div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  const renderLife = () => (
+    <>
+      <div style={{ marginBottom:"1.25rem" }}>
+        <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:28, fontWeight:300, marginBottom:4 }}>Life <span style={{ color:"#7a6abf", fontStyle:"italic" }}>OS</span></div>
+        <div style={{ fontSize:13, color:"#8a7a74" }}>Your life is a system too. When it runs on rhythm, it stops competing with your business.</div>
+      </div>
+      <div style={{ display:"flex", gap:6, marginBottom:"1rem", flexWrap:"wrap" }}>
+        {[["today","Today"],["meals","Meals & grocery"],["cycle","Cycle & body"],["money","Money"],["growth","Growth & joy"],["custom","My lists"]].map(([id, label]) => (
+          <button key={id} className={`ctab ${lifeTab === id ? "la" : ""}`} onClick={() => setLifeTab(id)}>{label}</button>
+        ))}
+      </div>
+
+      {lifeTab === "today" && (
+        <>
+          <div className="card">
+            <span className="lbl">Daily structure</span>
+            <div className="frow"><label>Work ends at</label><input type="text" placeholder="e.g. 2:00 PM" value={data.life.workEnds} onChange={e => update("life.workEnds", e.target.value)} /></div>
+            <div className="frow"><label>Today's intention</label><input type="text" placeholder="One word or sentence for today" value={data.life.intention} onChange={e => update("life.intention", e.target.value)} /></div>
+          </div>
+          <div className="card">
+            <span className="lbl">Today's life tasks</span>
+            {data.life.todayTasks.map(task => (
+              <div key={task.id} className="task-row">
+                <div className={`chk ${task.done ? "dn" : ""}`} onClick={() => update("life.todayTasks", data.life.todayTasks.map(t => t.id === task.id ? { ...t, done:!t.done } : t))} />
+                <input className={`ttext ${task.done ? "dn" : ""}`} style={{ border:"none", background:"transparent", flex:1, padding:0 }} placeholder="Add a task..." value={task.text} onChange={e => update("life.todayTasks", data.life.todayTasks.map(t => t.id === task.id ? { ...t, text:e.target.value } : t))} />
+                <select value={task.tag || ""} onChange={e => update("life.todayTasks", data.life.todayTasks.map(t => t.id === task.id ? { ...t, tag:e.target.value } : t))}
+                  style={{ fontSize:10, padding:"2px 6px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:8, background:"#faf8f5", color:"#8a7a74" }}>
+                  <option value="">tag</option><option value="daily">daily</option><option value="family">family</option><option value="home">home</option><option value="body">body</option><option value="social">social</option><option value="errand">errand</option>
+                </select>
+                <button onClick={() => update("life.todayTasks", data.life.todayTasks.filter(t => t.id !== task.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+              </div>
+            ))}
+            <button className="obtn" style={{ marginTop:8 }} onClick={() => update("life.todayTasks", [...data.life.todayTasks, { id:Date.now(), text:"", done:false, tag:"" }])}>+ Add task</button>
+          </div>
+          <div className="card">
+            <span className="lbl">Upcoming events</span>
+            {data.life.upcoming.map(item => (
+              <div key={item.id} style={{ display:"grid", gridTemplateColumns:"80px 1fr 24px", gap:8, marginBottom:8, alignItems:"center" }}>
+                <input style={{ padding:"6px 8px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:7, fontSize:12, background:"#faf8f5", color:"#2c2420" }} placeholder="Date" value={item.date} onChange={e => update("life.upcoming", data.life.upcoming.map(u => u.id === item.id ? { ...u, date:e.target.value } : u))} />
+                <input style={{ padding:"6px 10px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:7, fontSize:12, background:"#faf8f5", color:"#2c2420" }} placeholder="Event or appointment" value={item.text} onChange={e => update("life.upcoming", data.life.upcoming.map(u => u.id === item.id ? { ...u, text:e.target.value } : u))} />
+                <button onClick={() => update("life.upcoming", data.life.upcoming.filter(u => u.id !== item.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+              </div>
+            ))}
+            <button className="obtn" onClick={() => update("life.upcoming", [...data.life.upcoming, { id:Date.now(), date:"", text:"" }])}>+ Add event</button>
+          </div>
+        </>
+      )}
+
+      {lifeTab === "meals" && (
+        <>
+          <div className="card">
+            <span className="lbl">Weekly meal plan</span>
+            <div className="meal-grid" style={{ marginBottom:6 }}>
+              <div className="mhc"></div><div className="mhc">Lunch</div><div className="mhc">Dinner</div><div className="mhc">Notes</div>
+            </div>
+            {data.life.mealPlan.map((meal, i) => (
+              <div key={meal.day} className="meal-grid" style={{ marginBottom:5 }}>
+                <div className="mdc">{meal.day}</div>
+                <input className="minp" placeholder="Lunch..." value={meal.lunch} onChange={e => { const mp = [...data.life.mealPlan]; mp[i] = { ...mp[i], lunch:e.target.value }; update("life.mealPlan", mp); }} />
+                <input className="minp" placeholder="Dinner..." value={meal.dinner} onChange={e => { const mp = [...data.life.mealPlan]; mp[i] = { ...mp[i], dinner:e.target.value }; update("life.mealPlan", mp); }} />
+                <input className="minp" placeholder="Notes" value={meal.notes} onChange={e => { const mp = [...data.life.mealPlan]; mp[i] = { ...mp[i], notes:e.target.value }; update("life.mealPlan", mp); }} />
+              </div>
+            ))}
+          </div>
+          <div className="card">
+            <span className="lbl">Grocery list</span>
+            {data.life.groceries.map(item => (
+              <div key={item.id} className="gitem">
+                <div className={`gchk ${item.done ? "dn" : ""}`} onClick={() => update("life.groceries", data.life.groceries.map(x => x.id === item.id ? { ...x, done:!x.done } : x))} />
+                <input style={{ border:"none", background:"transparent", fontSize:12, color:item.done ? "#b8a8a0" : "#2c2420", flex:1, textDecoration:item.done ? "line-through" : "none", padding:0 }} placeholder="Add item..." value={item.text} onChange={e => update("life.groceries", data.life.groceries.map(x => x.id === item.id ? { ...x, text:e.target.value } : x))} />
+                <button onClick={() => update("life.groceries", data.life.groceries.filter(x => x.id !== item.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+              </div>
+            ))}
+            <button className="obtn" style={{ marginTop:8 }} onClick={() => update("life.groceries", [...data.life.groceries, { id:Date.now(), text:"", done:false }])}>+ Add item</button>
+            <div style={{ marginTop:"1rem", borderTop:".5px solid rgba(194,144,122,0.15)", paddingTop:"1rem" }}>
+              <div style={{ fontSize:12, color:"#8a7a74", marginBottom:".75rem" }}>Let AI suggest meals based on your cycle phase and energy season</div>
+              <button className="abtn lav" disabled={aiLoading} onClick={runMealSuggestions}>{aiLoading ? "Thinking..." : "✦ Suggest meals for my energy season"}</button>
+              <AiOutput />
+            </div>
+          </div>
+        </>
+      )}
+
+      {lifeTab === "cycle" && (
+        <>
+          <div className="card">
+            <span className="lbl">Cycle tracking</span>
+            <div className="frow"><label>Current cycle day</label><input type="number" placeholder="e.g. 14" min="1" max="35" value={data.life.cycleDay} onChange={e => update("life.cycleDay", e.target.value)} /></div>
+            <div className="frow"><label>Cycle length</label><input type="number" placeholder="28" value={data.life.cycleLength} onChange={e => update("life.cycleLength", e.target.value)} /></div>
+            {data.life.cycleDay && (
+              <>
+                <div className="cbar">
+                  {CYCLE_PHASES.map((p, i) => {
+                    const len = p.days[1] - p.days[0] + 1;
+                    const total = parseInt(data.life.cycleLength) || 28;
+                    const pct = Math.round((len / total) * 100);
+                    const active = parseInt(data.life.cycleDay) >= p.days[0] && parseInt(data.life.cycleDay) <= p.days[1];
+                    return <div key={i} style={{ flex:pct, background:p.color, opacity:active ? 1 : 0.4 }} />;
+                  })}
+                </div>
+                <div style={{ display:"flex", justifyContent:"space-between", fontSize:9, color:"#b8a8a0", marginBottom:"1rem" }}>
+                  {CYCLE_PHASES.map(p => <span key={p.name} style={{ color:phase?.name === p.name ? "#c2907a" : "#b8a8a0", fontWeight:phase?.name === p.name ? 500 : 400 }}>{p.name}</span>)}
+                </div>
+              </>
+            )}
+          </div>
+          {phase && data.life.cycleDay && (
+            <>
+              <div className="card" style={{ borderTop:`3px solid ${phase.color}` }}>
+                <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:22, fontWeight:300, marginBottom:4, color:phase.text === "#fff9f6" ? "#7a3f2e" : phase.text }}>{phase.name}</div>
+                <div style={{ fontSize:12, color:"#8a7a74", marginBottom:"1rem" }}>{phase.energy} — days {phase.days[0]}–{phase.days[1]}</div>
+                <div className={`ins ${phase.name === "Ovulation" ? "ir" : phase.name === "Follicular" ? "ig" : phase.name === "Luteal" ? "il" : "in"}`} style={{ margin:0 }}>
+                  <p><strong>Business application:</strong> {phase.business}</p>
+                </div>
+              </div>
+              <div className="g2">
+                {CYCLE_PHASES.map(p => (
+                  <div key={p.name} className="card" style={{ opacity:phase.name === p.name ? 1 : 0.6 }}>
+                    <div style={{ fontSize:11, fontWeight:500, color:"#2c2420", marginBottom:3 }}>{p.name} <span style={{ fontSize:10, color:"#b8a8a0" }}>day {p.days[0]}–{p.days[1]}</span></div>
+                    <div style={{ fontSize:11, color:"#8a7a74", lineHeight:1.5 }}>{p.business}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {lifeTab === "money" && (
+        <>
+          <div className="card">
+            <span className="lbl">Savings goals</span>
+            {data.life.savings.map((s, i) => {
+              const pct = s.current && s.goal ? Math.min(Math.round((parseFloat(s.current) / parseFloat(s.goal)) * 100), 100) : 0;
+              return (
+                <div key={s.id} style={{ marginBottom:"1rem", paddingBottom:"1rem", borderBottom:".5px solid rgba(194,144,122,0.12)" }}>
+                  <div style={{ display:"grid", gridTemplateColumns:"1fr 80px 80px 24px", gap:8, marginBottom:6, alignItems:"center" }}>
+                    <input style={{ padding:"6px 10px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:8, fontSize:13, background:"#faf8f5", color:"#2c2420" }} placeholder="Goal name (e.g. Family trip)" value={s.label} onChange={e => { const sv = [...data.life.savings]; sv[i] = { ...sv[i], label:e.target.value }; update("life.savings", sv); }} />
+                    <input type="number" style={{ padding:"6px 8px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:8, fontSize:12, background:"#faf8f5", color:"#2c2420" }} placeholder="Saved" value={s.current} onChange={e => { const sv = [...data.life.savings]; sv[i] = { ...sv[i], current:e.target.value }; update("life.savings", sv); }} />
+                    <input type="number" style={{ padding:"6px 8px", border:".5px solid rgba(194,144,122,0.2)", borderRadius:8, fontSize:12, background:"#faf8f5", color:"#2c2420" }} placeholder="Goal" value={s.goal} onChange={e => { const sv = [...data.life.savings]; sv[i] = { ...sv[i], goal:e.target.value }; update("life.savings", sv); }} />
+                    <button onClick={() => update("life.savings", data.life.savings.filter(x => x.id !== s.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+                  </div>
+                  {s.label && s.goal && (
+                    <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                      <div style={{ flex:1, height:6, background:"#f5e8e4", borderRadius:3, overflow:"hidden" }}>
+                        <div style={{ height:"100%", borderRadius:3, background:"#c2907a", width:`${pct}%`, transition:"width 0.4s" }} />
+                      </div>
+                      <div style={{ fontSize:11, color:"#8a7a74", minWidth:50 }}>{fmt(s.current)} / {fmt(s.goal)}</div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <button className="obtn" onClick={() => update("life.savings", [...data.life.savings, { id:Date.now(), label:"", current:"", goal:"" }])}>+ Add savings goal</button>
+          </div>
+          <div className="ins ig">
+            <p>The business should sustain the life you're building — not the other way around. Track it here so you can see the connection between your revenue goals and your personal financial goals.</p>
+          </div>
+        </>
+      )}
+
+      {lifeTab === "growth" && (
+        <>
+          <div className="card">
+            <span className="lbl">Personal tasks & intentions</span>
+            {data.life.personalTasks.map(task => (
+              <div key={task.id} className="task-row">
+                <div className={`chk ${task.done ? "dn" : ""}`} onClick={() => update("life.personalTasks", data.life.personalTasks.map(t => t.id === task.id ? { ...t, done:!t.done } : t))} />
+                <input className={`ttext ${task.done ? "dn" : ""}`} style={{ border:"none", background:"transparent", flex:1, padding:0 }} placeholder="Something for you..." value={task.text} onChange={e => update("life.personalTasks", data.life.personalTasks.map(t => t.id === task.id ? { ...t, text:e.target.value } : t))} />
+                <button onClick={() => update("life.personalTasks", data.life.personalTasks.filter(t => t.id !== task.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+              </div>
+            ))}
+            <button className="obtn" style={{ marginTop:8 }} onClick={() => update("life.personalTasks", [...data.life.personalTasks, { id:Date.now(), text:"", done:false }])}>+ Add</button>
+          </div>
+          <div className="card">
+            <span className="lbl">Things I'm saying no to this season</span>
+            <textarea className="ta" rows={4} placeholder="What's off the table right now..." value={data.life.noList || ""} onChange={e => update("life.noList", e.target.value)} />
+          </div>
+          <div className="card">
+            <span className="lbl">Currently reading / watching / listening</span>
+            <textarea className="ta" rows={3} placeholder="Book: ...\nShow: ...\nPodcast: ..." value={data.life.currently || ""} onChange={e => update("life.currently", e.target.value)} />
+          </div>
+          <div className="card">
+            <span className="lbl">What I'm building this toward</span>
+            <textarea className="ta" rows={4} placeholder="The life vision behind the business. What does it actually look like when everything works?" value={data.life.vision || ""} onChange={e => update("life.vision", e.target.value)} />
+          </div>
+        </>
+      )}
+
+      {lifeTab === "custom" && (
+        <>
+          {data.life.customLists.map((list, li) => (
+            <div key={list.id} className="card">
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:".75rem" }}>
+                <input style={{ border:"none", background:"transparent", fontFamily:"'Cormorant Garamond',serif", fontSize:18, fontWeight:300, color:"#2c2420", flex:1, padding:0 }} placeholder="List name..." value={list.name} onChange={e => { const cl = [...data.life.customLists]; cl[li] = { ...cl[li], name:e.target.value }; update("life.customLists", cl); }} />
+                <button onClick={() => update("life.customLists", data.life.customLists.filter(x => x.id !== list.id))} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:13 }}>Remove list</button>
+              </div>
+              {list.items.map((item, ii) => (
+                <div key={item.id} className="task-row">
+                  <div className={`chk ${item.done ? "dn" : ""}`} onClick={() => { const cl = JSON.parse(JSON.stringify(data.life.customLists)); cl[li].items[ii].done = !cl[li].items[ii].done; update("life.customLists", cl); }} />
+                  <input className={`ttext ${item.done ? "dn" : ""}`} style={{ border:"none", background:"transparent", flex:1, padding:0 }} placeholder="Add item..." value={item.text} onChange={e => { const cl = JSON.parse(JSON.stringify(data.life.customLists)); cl[li].items[ii].text = e.target.value; update("life.customLists", cl); }} />
+                  <button onClick={() => { const cl = JSON.parse(JSON.stringify(data.life.customLists)); cl[li].items = cl[li].items.filter(x => x.id !== item.id); update("life.customLists", cl); }} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:14 }}>×</button>
+                </div>
+              ))}
+              <button className="obtn" style={{ marginTop:8 }} onClick={() => { const cl = JSON.parse(JSON.stringify(data.life.customLists)); cl[li].items.push({ id:Date.now(), text:"", done:false }); update("life.customLists", cl); }}>+ Add item</button>
+            </div>
+          ))}
+          <button className="abtn" onClick={() => update("life.customLists", [...data.life.customLists, { id:Date.now(), name:"", items:[{ id:Date.now(), text:"", done:false }] }])}>+ Create new list</button>
+          <div className="ins il" style={{ marginTop:"1rem" }}>
+            <p>This is yours. Name it whatever makes sense — errands, school stuff, wish list, things I want to remember.</p>
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  const renderSetup = () => (
+    <>
+      <div style={{ marginBottom:"1.5rem" }}>
+        <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:28, fontWeight:300, marginBottom:4 }}>
+          {setupStep === 1 ? <>Welcome to your <span style={{ color:"#c2907a", fontStyle:"italic" }}>CEO OS</span></> : setupStep === 2 ? <>Train your <span style={{ color:"#c2907a", fontStyle:"italic" }}>AI brain</span></> : <>Your offers & <span style={{ color:"#c2907a", fontStyle:"italic" }}>numbers</span></>}
+        </div>
+        <div style={{ display:"flex", gap:6, marginTop:".75rem" }}>
+          {[1,2,3].map(s => <div key={s} className="sdot2" style={{ background:setupStep >= s ? "#c2907a" : "rgba(194,144,122,0.25)" }} />)}
+        </div>
+      </div>
+
+      {setupStep === 1 && (
+        <div className="card">
+          <span className="lbl">About you</span>
+          <input className="si" placeholder="Your name" value={data.setup.name} onChange={e => update("setup.name", e.target.value)} />
+          <input className="si" placeholder="Your niche — what you do and who you do it for" value={data.setup.niche} onChange={e => update("setup.niche", e.target.value)} />
+          <textarea className="ta" rows={3} placeholder="Your audience — describe them specifically" value={data.setup.audience} onChange={e => update("setup.audience", e.target.value)} />
+          <button className="bigbtn" style={{ marginTop:"1rem" }} onClick={() => setSetupStep(2)}>Next: Train your AI brain →</button>
+        </div>
+      )}
+
+      {setupStep === 2 && (
+        <>
+          <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:"1rem" }}>
+            {[["voice","Voice"],["blueprint","Blueprint"],["stories","Stories"],["psychology","Copy rules"]].map(([id, label]) => (
+              <button key={id} className={`btab ${brainFilled[id] ? "dn" : ""}`} onClick={() => setBrainTab(id)}>
+                {brainFilled[id] && <span style={{ fontSize:10 }}>✓</span>}{label}
+              </button>
+            ))}
+          </div>
+          {brainTab === "voice" && (
+            <div className="card">
+              <span className="lbl">Voice examples — paste 3–5 of your best content pieces</span>
+              <div style={{ fontSize:13, color:"#8a7a74", marginBottom:".75rem", lineHeight:1.6 }}>Captions, emails, scripts — real and unedited. The AI studies your rhythm, sentence patterns, and word choices.</div>
+              <textarea className="ta" rows={10} placeholder={"Example 1:\n[paste here]\n\nExample 2:\n[paste here]\n\nExample 3:\n[paste here]"} value={data.brain.voiceExamples} onChange={e => update("brain.voiceExamples", e.target.value)} />
+            </div>
+          )}
+          {brainTab === "blueprint" && (
+            <div className="card">
+              <span className="lbl">Energetic blueprint</span>
+              <div style={{ fontSize:11, fontWeight:500, letterSpacing:".06em", textTransform:"uppercase", color:"#b8a8a0", marginBottom:8 }}>Human Design</div>
+              <div className="g2" style={{ gap:8, marginBottom:8 }}>
+                <input className="si" style={{ margin:0 }} placeholder="Type (e.g. Generator)" value={data.brain.blueprint.hdType} onChange={e => update("brain.blueprint.hdType", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Strategy (e.g. Wait to respond)" value={data.brain.blueprint.hdStrategy} onChange={e => update("brain.blueprint.hdStrategy", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Authority (e.g. Sacral)" value={data.brain.blueprint.hdAuthority} onChange={e => update("brain.blueprint.hdAuthority", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Profile (e.g. 6/2)" value={data.brain.blueprint.hdProfile} onChange={e => update("brain.blueprint.hdProfile", e.target.value)} />
+              </div>
+              <textarea className="ta" rows={2} placeholder="How does your HD type show up in business decisions?" value={data.brain.blueprint.hdNotes} onChange={e => update("brain.blueprint.hdNotes", e.target.value)} />
+              <div style={{ fontSize:11, fontWeight:500, letterSpacing:".06em", textTransform:"uppercase", color:"#b8a8a0", margin:"12px 0 8px" }}>Astrology & Numerology</div>
+              <div className="g2" style={{ gap:8, marginBottom:8 }}>
+                <input className="si" style={{ margin:0 }} placeholder="Sun sign" value={data.brain.blueprint.sunSign} onChange={e => update("brain.blueprint.sunSign", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Moon sign" value={data.brain.blueprint.moonSign} onChange={e => update("brain.blueprint.moonSign", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Rising sign" value={data.brain.blueprint.rising} onChange={e => update("brain.blueprint.rising", e.target.value)} />
+                <input className="si" style={{ margin:0 }} placeholder="Life path number" value={data.brain.blueprint.lifePath} onChange={e => update("brain.blueprint.lifePath", e.target.value)} />
+              </div>
+              <textarea className="ta" rows={2} placeholder="How do your placements show up in your work?" value={data.brain.blueprint.astroNotes} onChange={e => update("brain.blueprint.astroNotes", e.target.value)} />
+            </div>
+          )}
+          {brainTab === "stories" && (
+            <div className="card">
+              <span className="lbl">Story bank</span>
+              {[
+                ["origin","Origin story","Where it all started — your path before this, the moment something broke."],
+                ["money","Money & milestones","First sale, a milestone that hit different, the moment you believed this was working."],
+                ["identity","Identity & transformation","Who you were before. A belief you had to dismantle."],
+                ["why","Why you do this","A client moment that reminded you exactly why. Who you're really building this for."],
+                ["turning","Turning points","What went sideways and became the best thing. The bet on yourself that paid off."],
+              ].map(([key, label, placeholder]) => (
+                <div key={key} style={{ marginBottom:"1rem" }}>
+                  <div style={{ fontSize:12, fontWeight:500, color:"#2c2420", marginBottom:4 }}>{label}</div>
+                  <textarea className="ta" rows={4} placeholder={placeholder} value={data.brain.storyBank[key]} onChange={e => update(`brain.storyBank.${key}`, e.target.value)} />
+                </div>
+              ))}
+            </div>
+          )}
+          {brainTab === "psychology" && (
+            <div className="card">
+              <span className="lbl">Your copy rules</span>
+              <div style={{ fontSize:12, fontWeight:500, color:"#2c2420", marginBottom:4 }}>Additional banned phrases</div>
+              <textarea className="ta" rows={3} placeholder="e.g. Never use 'abundance' / Avoid comparing yourself to competitors..." value={data.brain.psychology.bannedPhrases} onChange={e => update("brain.psychology.bannedPhrases", e.target.value)} />
+              <div style={{ fontSize:12, fontWeight:500, color:"#2c2420", margin:"12px 0 4px" }}>Additional tone notes</div>
+              <textarea className="ta" rows={3} placeholder="e.g. I lean more direct than warm / I use a lot of em dashes..." value={data.brain.psychology.tone} onChange={e => update("brain.psychology.tone", e.target.value)} />
+            </div>
+          )}
+          <button className="bigbtn" onClick={() => setSetupStep(3)}>Next: Add your offers →</button>
+        </>
+      )}
+
+      {setupStep === 3 && (
+        <>
+          <div className="card">
+            <span className="lbl">Your offers</span>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 100px 130px 80px 24px", gap:8, marginBottom:6 }}>
+              {["Offer name","$/mo","Type","Lifespan",""].map(h => <div key={h} style={{ fontSize:10, fontWeight:500, letterSpacing:".06em", textTransform:"uppercase", color:"#b8a8a0" }}>{h}</div>)}
+            </div>
+            {data.offers.map((offer, i) => (
+              <div key={offer.id} style={{ display:"grid", gridTemplateColumns:"1fr 100px 130px 80px 24px", gap:8, marginBottom:8, alignItems:"center" }}>
+                <input style={{ padding:"7px 10px", border:".5px solid rgba(194,144,122,0.25)", borderRadius:8, fontSize:13, background:"#faf8f5", color:"#2c2420" }} placeholder={`Offer ${i+1} name`} value={offer.name} onChange={e => { const o = [...data.offers]; o[i] = { ...o[i], name:e.target.value }; update("offers", o); }} />
+                <input type="number" style={{ padding:"7px 10px", border:".5px solid rgba(194,144,122,0.25)", borderRadius:8, fontSize:13, background:"#faf8f5", color:"#2c2420" }} placeholder="1500" value={offer.price} onChange={e => { const o = [...data.offers]; o[i] = { ...o[i], price:e.target.value }; update("offers", o); }} />
+                <select style={{ padding:"7px 10px", border:".5px solid rgba(194,144,122,0.25)", borderRadius:8, fontSize:13, background:"#faf8f5", color:"#2c2420" }} value={offer.type} onChange={e => { const o = [...data.offers]; o[i] = { ...o[i], type:e.target.value }; update("offers", o); }}>
+                  <option value="1:1">1:1 Coaching</option><option value="group">Group / Mastermind</option><option value="hybrid">Hybrid</option><option value="course">Course / Evergreen</option><option value="vip">VIP Day</option><option value="membership">Membership</option>
+                </select>
+                <select style={{ padding:"7px 10px", border:".5px solid rgba(194,144,122,0.25)", borderRadius:8, fontSize:13, background:"#faf8f5", color:"#2c2420" }} value={offer.lifespan} onChange={e => { const o = [...data.offers]; o[i] = { ...o[i], lifespan:e.target.value }; update("offers", o); }}>
+                  <option value="1">1 mo</option><option value="3">3 mo</option><option value="6">6 mo</option><option value="12">12 mo</option><option value="0">One-time</option>
+                </select>
+                <button onClick={() => { if (data.offers.length <= 1) return; update("offers", data.offers.filter((_, idx) => idx !== i)); }} style={{ background:"none", border:"none", color:"#b8a8a0", cursor:"pointer", fontSize:16 }}>×</button>
+              </div>
+            ))}
+            {data.offers.length < 4 && <button className="obtn" onClick={() => update("offers", [...data.offers, { id:Date.now(), name:"", price:"", type:"group", lifespan:"6", collected:"" }])}>+ Add offer</button>}
+          </div>
+          <div className="card">
+            <span className="lbl">Monthly revenue goal</span>
+            <input className="si" type="number" placeholder="e.g. 25000" value={data.revenue.goal} onChange={e => update("revenue.goal", e.target.value)} />
+          </div>
+          <button className="bigbtn" onClick={() => { update("setup.complete", true); setTab("home"); }}>Open my CEO OS →</button>
+        </>
+      )}
+    </>
+  );
+
+  // ─── MAIN RENDER ─────────────────────────────────────────────────────────────
+  return (
+    <div style={{ fontFamily:"'DM Sans',system-ui,sans-serif", background:"#faf8f5", minHeight:"100vh", color:"#2c2420" }}>
+      <style>{css}</style>
+
+      <div className="nav-wrap">
+        <div style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:18, fontWeight:300, flexShrink:0 }}>
+          CEO <span style={{ color:"#c2907a", fontStyle:"italic" }}>OS</span>
+          {data.setup.name && <span style={{ fontSize:11, fontFamily:"'DM Sans',system-ui", color:"#b8a8a0", marginLeft:10 }}>{data.setup.name}</span>}
+        </div>
+        <div style={{ display:"flex", gap:2, flexWrap:"wrap" }}>
+          {MAIN_TABS.map(t => (
+            <button key={t.id} className={`T ${tab === t.id ? (t.id === "life" ? "la" : "a") : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>
+          ))}
+        </div>
+        <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+          {brainScore > 0 && <div style={{ fontSize:11, color:"#8a7a74" }}>Brain: <span style={{ color:brainScore === 4 ? "#2d4f27" : "#c2907a", fontWeight:500 }}>{brainScore}/4</span></div>}
+          <div style={{ width:28, height:28, borderRadius:"50%", background:"#f5e8e4", display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:500, color:"#7a3f2e" }}>
+            {data.setup.name ? data.setup.name[0].toUpperCase() : "C"}
+          </div>
+        </div>
+      </div>
+
+      <div className="main-wrap">
+        {tab === "home"      && renderHome()}
+        {tab === "revenue"   && renderRevenue()}
+        {tab === "goals"     && renderGoals()}
+        {tab === "rhythm"    && renderRhythm()}
+        {tab === "content"   && renderContent()}
+        {tab === "offer"     && renderOffer()}
+        {tab === "ecosystem" && renderEcosystem()}
+        {tab === "life"      && renderLife()}
+        {tab === "setup"     && renderSetup()}
+      </div>
+
+      <div className={`sbadge ${saved ? "show" : ""}`}>Saved ✦</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
